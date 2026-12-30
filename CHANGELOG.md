@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.10.0
+
+- O item Screen virou **Servidores** e já vem com o online do **Hero Idle** ao lado do da Screen, cada um com o próprio ícone.
+- Você escolhe os servidores: em Configurações, clique em Servidores pra adicionar, trocar, desligar ou remover. Serve IP ou domínio de Minecraft, com ou sem porta, e link de site que responde o número de online.
+- Servidor que não responde fica apagado, com o último número, e não atrapalha os outros.
+
 ## 0.9.4
 
 - Mexer nas cores do **Vibrance** não muda mais a cor do Windows. Com o jogo na tela, a cor muda nele na hora. Sem o jogo, o valor só fica salvo.

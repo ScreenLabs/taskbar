@@ -27,7 +27,7 @@ describe("bar window", () => {
     document.body.innerHTML = indexHtml.slice(indexHtml.indexOf("<body>") + 6, indexHtml.indexOf("</body>"));
     tauri.replies.snapshot = () => ({
       system: null,
-      screen: { online: 1234, stale: false, favicon: null },
+      servers: [{ address: "redescreen.com", online: 1234, stale: false, icon: null }],
       chips: [waiting],
       media: null,
       settings,
@@ -43,7 +43,7 @@ describe("bar window", () => {
   it("starts in the language the native side resolved", () => {
     expect(text("update")).toBe("↑ Atualizar");
     expect(text("orca-waiting")).toBe("1 esperando você");
-    expect(text("screen-online")).toBe("1.234");
+    expect(text("screen").split(/\s/)[0]).toBe("1.234");
     expect(document.getElementById("mic")!.title).toBe("Microfone mutado. Clique pra desmutar.");
   });
 
@@ -52,7 +52,7 @@ describe("bar window", () => {
     expect(text("update")).toBe("↑ Update");
     expect(document.getElementById("update")!.title).toBe("Version 0.6.0 is available. Click to update now.");
     expect(text("orca-waiting")).toBe("1 waiting for you");
-    expect(text("screen-online")).toBe("1,234");
+    expect(text("screen").split(/\s/)[0]).toBe("1,234");
     expect(document.getElementById("mic")!.title).toBe("Microphone muted. Click to unmute.");
     expect(document.getElementById("obs")!.title).toBe("OBS is open. Click to bring it up.");
     expect(document.querySelector(".media-btn[data-action=next]")!.getAttribute("aria-label")).toBe("Next");
@@ -74,6 +74,20 @@ describe("bar window", () => {
     tauri.handlers.get("settings")!({ payload: settings });
     expect(document.getElementById("online-word")!.hasAttribute("data-part-off")).toBe(false);
     expect(text("orca-waiting")).toBe("1 esperando você");
+  });
+
+  it("follows the server list", () => {
+    const screen = document.getElementById("screen")!;
+    tauri.handlers.get("servers")!({
+      payload: [
+        { address: "redescreen.com", online: 334, stale: false, icon: null },
+        { address: "https://heroidle.com.br/online", online: 57, stale: true, icon: "https://heroidle.com.br/p/icone.png" },
+      ],
+    });
+    expect(Array.from(screen.querySelectorAll(".server-online"), (el) => el.textContent)).toEqual(["334", "57"]);
+    expect(Array.from(screen.querySelectorAll(".server"), (el) => el.classList.contains("stale"))).toEqual([false, true]);
+    tauri.handlers.get("servers")!({ payload: [] });
+    expect(screen.hidden).toBe(true);
   });
 
   it("brings an emptied chats item back while a notice shows", async () => {

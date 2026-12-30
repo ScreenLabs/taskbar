@@ -7,6 +7,7 @@ import { TrayItem, trayRow } from "./tray";
 import { VIBRANCE_ICON, VibrancePanel, type VibranceStatus } from "./vibrance";
 import { type PartSpec, type Parts, canToggle, itemParts, partOn, previewText, togglePart } from "./parts";
 import { Lang, LanguageSetting, languageOptions, localize, replyError, setLang, texts } from "./i18n";
+import { type Server, type ServerStatus, addServer, formatOnline, renameServer, serverName, serverTooltip } from "./servers";
 import { Accent, AccentSetting, BarSettings, ChatColors, DEFAULT_CHAT_COLORS, Chip, accents, applyAccent, chipTitle, hexToHue, hueToHex, isCustomAccent, toggleSource, toggleWidget, widgetOn, MediaDetails, OVERDUE_MS, ProcRow, Show, TopProcesses, Widget, formatClock, formatMemory, moveItem, panelSections, rowTime, sourceNames } from "./render";
 
 type PanelKind = "orca" | "system" | "media" | "settings" | "tray" | "vibrance";
@@ -17,6 +18,7 @@ interface Config {
   monitors: "all" | "primary";
   parts: Parts;
   chat_colors: ChatColors;
+  servers: Server[];
   notify_waiting: boolean;
   notify_done: boolean;
   notify_sound: boolean;
@@ -45,6 +47,7 @@ interface Row {
 
 interface Snapshot {
   chips: Chip[];
+  servers: ServerStatus[];
   settings: BarSettings;
 }
 
@@ -84,6 +87,8 @@ let mediaShape = "";
 const rows = new Map<string, Row>();
 let kind: PanelKind | null = null;
 let chips: Chip[] = [];
+let serverStatuses: ServerStatus[] = [];
+let serverDraft = "";
 let structure = "";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, className = ""): HTMLElementTagNameMap[K] {
@@ -408,6 +413,17 @@ function miniBar(current: Config): HTMLElement {
 let suppressClickUntil = 0;
 let selected: Widget | null = null;
 let refocus: string | null = null;
+let pressing = false;
+let renderLate = false;
+
+function releasePress() {
+  window.setTimeout(() => {
+    pressing = false;
+    if (!renderLate) return;
+    renderLate = false;
+    if (kind === "settings") renderSettings();
+  });
+}
 
 function pieceButton(current: Config, widget: Widget, piece: PartSpec): HTMLButtonElement {
   const button = el("button", "piece");
@@ -458,6 +474,73 @@ function chatColorRow(current: Config, key: keyof ChatColors, label: string): HT
   return row;
 }
 
+function showServerCounts() {
+  for (const count of settingsView.querySelectorAll<HTMLElement>(".server-count")) {
+    const status = serverStatuses.find(({ address }) => address === count.dataset.address);
+    setText(count, status ? formatOnline(status.online) : "");
+    count.title = status ? serverTooltip(status) : "";
+    count.classList.toggle("stale", status?.stale ?? false);
+  }
+}
+
+function serversEditor(current: Config): HTMLElement {
+  const list = el("div", "server-list");
+  const change = (servers: Server[]) => {
+    current.servers = servers;
+    save({ ...current });
+  };
+  current.servers.forEach((server, i) => {
+    const name = serverName(server.address);
+    const row = el("div", server.on ? "server-row" : "server-row off");
+    const address = el("input", "server-address");
+    address.value = server.address;
+    address.title = server.address;
+    address.spellcheck = false;
+    address.setAttribute("aria-label", texts().serverAddress);
+    address.addEventListener("change", () => change(renameServer(current.servers, i, address.value)));
+    address.addEventListener("keydown", (event) => {
+      if (event.key === "Enter") address.blur();
+    });
+    const count = el("span", "server-count");
+    count.dataset.address = server.address;
+    const toggle = switchButton(server.on, false, (on) => change(current.servers.map((other, j) => (j === i ? { ...other, on } : other))));
+    toggle.setAttribute("aria-label", texts().serverShow(name));
+    const remove = el("button", "server-remove");
+    remove.textContent = "×";
+    remove.title = texts().serverRemove(name);
+    remove.setAttribute("aria-label", remove.title);
+    remove.addEventListener("click", () => change(current.servers.filter((_, j) => j !== i)));
+    row.append(address, count, toggle, remove);
+    list.append(row);
+  });
+  const row = el("div", "server-row");
+  const draft = el("input", "server-address");
+  draft.dataset.key = "server.new";
+  draft.value = serverDraft;
+  draft.placeholder = texts().serverNew;
+  draft.spellcheck = false;
+  draft.setAttribute("aria-label", texts().serverNew);
+  const add = el("button", "link-button");
+  add.textContent = texts().serverAdd;
+  const submit = () => {
+    if (!draft.value.trim()) return draft.focus();
+    const servers = addServer(current.servers, draft.value);
+    serverDraft = "";
+    refocus = "server.new";
+    change(servers);
+  };
+  draft.addEventListener("input", () => (serverDraft = draft.value));
+  draft.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") submit();
+  });
+  add.addEventListener("click", submit);
+  row.append(draft, add);
+  const help = el("div", "set-help");
+  help.textContent = texts().serverHelp;
+  list.append(row, help);
+  return list;
+}
+
 function partsEditor(current: Config): HTMLElement {
   const box = el("div", "parts-editor");
   if (selected === null) {
@@ -478,6 +561,7 @@ function partsEditor(current: Config): HTMLElement {
     preview.textContent = previewText(current.parts, widget);
     box.append(row, preview);
   }
+  if (widget === "screen") box.append(serversEditor(current));
   if (widget === "system") {
     box.append(settingRow(texts().ramPercent, partOn(current.parts, "ram.percent"), (next) => save({ ...current, parts: { ...current.parts, "ram.percent": next } })));
   }
@@ -718,6 +802,10 @@ function checkForUpdate(button: HTMLButtonElement, status: HTMLElement) {
 
 function renderSettings() {
   if (!config) return;
+  if (pressing) {
+    renderLate = true;
+    return;
+  }
   const current = config;
   const noChats = !widgetOn(current.show, "orca");
   const title = el("div", "set-title");
@@ -763,9 +851,10 @@ function renderSettings() {
     checkStatus,
   );
   if (refocus) {
-    settingsView.querySelector<HTMLElement>(`.piece[data-key="${refocus}"]`)?.focus();
+    settingsView.querySelector<HTMLElement>(`[data-key="${refocus}"]`)?.focus();
     refocus = null;
   }
+  showServerCounts();
   reportHeight();
 }
 
@@ -817,6 +906,7 @@ async function renderTray() {
 }
 
 function show(next: PanelKind) {
+  pressing = false;
   if (next === "settings" && kind !== "settings") selected = null;
   kind = next;
   orcaView.hidden = kind !== "orca";
@@ -855,6 +945,7 @@ function applyLanguage(lang: Lang) {
 async function start() {
   const snapshot = await invoke<Snapshot>("snapshot");
   chips = snapshot.chips;
+  serverStatuses = snapshot.servers;
   setLang(snapshot.settings.lang);
   localize(document);
   await listen<BarSettings>("settings", (event) => applyLanguage(event.payload.lang));
@@ -880,6 +971,9 @@ async function start() {
   await listen("panel-hidden", () => {
     kind = null;
     selected = null;
+    pressing = false;
+    renderLate = false;
+    serverDraft = "";
   });
   applyAccent(document.documentElement, snapshot.settings.accent);
   await listen<Config>("config", (event) => {
@@ -892,6 +986,10 @@ async function start() {
     chips = event.payload;
     if (kind === "orca") renderOrca();
   });
+  await listen<ServerStatus[]>("servers", (event) => {
+    serverStatuses = event.payload;
+    showServerCounts();
+  });
   await listen<number>("tray", () => {
     if (kind === "tray") renderTray();
   });
@@ -901,6 +999,9 @@ async function start() {
   await getCurrentWindow().onFocusChanged(({ payload: focused }) => {
     if (!focused && !trayDragging && !vibrance.busy) closePanel();
   });
+  window.addEventListener("pointerdown", () => (pressing = true), true);
+  window.addEventListener("pointerup", releasePress, true);
+  window.addEventListener("pointercancel", releasePress, true);
   document.addEventListener("contextmenu", (event) => event.preventDefault());
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape") closePanel();

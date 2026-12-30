@@ -1,4 +1,3 @@
-use serde::Serialize;
 use std::time::Duration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::TcpStream;
@@ -44,8 +43,26 @@ pub fn parse_favicon(json: &str) -> Option<String> {
     favicon.starts_with("data:image/png;base64,").then(|| favicon.to_string())
 }
 
-pub async fn resolve(host: &str) -> (String, u16) {
-    let fallback = (host.to_string(), DEFAULT_PORT);
+pub fn split_address(address: &str) -> (String, Option<u16>) {
+    let split = match address.strip_prefix('[') {
+        Some(rest) => rest.split_once("]:"),
+        None => address.split_once(':').filter(|(_, port)| !port.contains(':')),
+    };
+    match split.and_then(|(host, port)| Some((host, port.parse().ok()?))) {
+        Some((host, port)) => (host.to_string(), Some(port)),
+        None => (address.trim_start_matches('[').trim_end_matches(']').to_string(), None),
+    }
+}
+
+pub async fn resolve(address: &str) -> (String, u16) {
+    let (host, port) = split_address(address);
+    if let Some(port) = port {
+        return (host, port);
+    }
+    let fallback = (host.clone(), DEFAULT_PORT);
+    if host.parse::<std::net::IpAddr>().is_ok() {
+        return fallback;
+    }
     let Ok(builder) = hickory_resolver::TokioResolver::builder_tokio() else {
         return fallback;
     };
@@ -106,23 +123,6 @@ pub async fn ping_status(host: &str, timeout: Duration) -> anyhow::Result<(u32, 
     Ok((online, parse_favicon(&json)))
 }
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize)]
-pub struct ScreenStatus {
-    pub online: Option<u32>,
-    pub stale: bool,
-    pub favicon: Option<String>,
-}
-
-impl ScreenStatus {
-    pub fn after_success(&self, n: u32, favicon: Option<String>) -> Self {
-        Self { online: Some(n), stale: false, favicon: favicon.or_else(|| self.favicon.clone()) }
-    }
-
-    pub fn after_failure(&self) -> Self {
-        Self { online: self.online, stale: true, favicon: self.favicon.clone() }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -161,21 +161,19 @@ mod tests {
     }
 
     #[test]
-    fn failure_keeps_last_value() {
-        let f = "data:image/png;base64,AAAA".to_string();
-        let status = ScreenStatus::default().after_success(334, Some(f.clone())).after_failure();
-        assert_eq!(status, ScreenStatus { online: Some(334), stale: true, favicon: Some(f) });
-        assert_eq!(ScreenStatus::default().after_failure().online, None);
-        assert!(ScreenStatus::default().after_failure().stale);
+    fn split_address_reads_ports() {
+        let split = |text: &str| split_address(text);
+        assert_eq!(split("redescreen.com"), ("redescreen.com".into(), None));
+        assert_eq!(split("1.2.3.4:25570"), ("1.2.3.4".into(), Some(25570)));
+        assert_eq!(split("[::1]:25570"), ("::1".into(), Some(25570)));
+        assert_eq!(split("::1"), ("::1".into(), None));
+        assert_eq!(split("a.com:abc"), ("a.com:abc".into(), None));
     }
 
-    #[test]
-    fn success_without_favicon_keeps_previous() {
-        let f = "data:image/png;base64,AAAA".to_string();
-        let status = ScreenStatus::default().after_success(1, Some(f.clone())).after_success(2, None);
-        assert_eq!(status.favicon, Some(f));
-        assert_eq!(status.online, Some(2));
-        assert!(!status.stale);
+    #[tokio::test]
+    async fn a_given_port_or_ip_skips_the_lookup() {
+        assert_eq!(resolve("redescreen.com:1").await, ("redescreen.com".into(), 1));
+        assert_eq!(resolve("127.0.0.1").await, ("127.0.0.1".into(), DEFAULT_PORT));
     }
 
     #[tokio::test]

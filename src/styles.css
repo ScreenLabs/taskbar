@@ -111,16 +111,28 @@ body {
 }
 
 #screen {
+  gap: 10px;
+}
+
+#screen .word {
+  margin-left: -4px;
+}
+
+.server {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 
-#screen.stale {
+.server.stale {
   opacity: 0.5;
 }
 
-#screen-icon {
+.server-icon {
+  flex: none;
   width: 16px;
   height: 16px;
+  object-fit: contain;
 }
 
 .meter {
@@ -184,8 +196,8 @@ body {
   min-width: 5.8ch;
 }
 
-#screen-online {
-  min-width: 3ch;
+.server-online {
+  min-width: 2ch;
   text-align: right;
 }
 

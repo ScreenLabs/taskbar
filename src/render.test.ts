@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { setLang } from "./i18n";
-import { Chip, ChipState, OVERDUE_MS, Show, ago, applyOrder, applyShow, chipTitle, formatClock, formatMemory, formatOnline, formatRate, indicator, moveItem, orcaTexts, panelSections, rowTime, truncate } from "./render";
+import { Chip, ChipState, OVERDUE_MS, Show, ago, applyOrder, applyShow, chipTitle, formatClock, formatMemory, formatRate, indicator, moveItem, orcaTexts, panelSections, rowTime, truncate } from "./render";
+import { formatOnline } from "./servers";
 
 function chip(state: ChipState, updatedAtMs: number, id = `${state}-${updatedAtMs}`): Chip {
   return {

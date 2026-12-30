@@ -25,7 +25,7 @@ vi.mock("@tauri-apps/api/window", () => ({ getCurrentWindow: () => ({ onFocusCha
 const show = { chats: true, orca: true, t3: true, screen: true, system: true, gpu: true, network: true, media: true, mic: true, obs: true };
 const order = ["orca", "screen", "system", "gpu", "network", "media", "mic", "obs"];
 const settings = { show, order, parts: {}, accent: "padrao", lang: "pt" };
-const config = { show, order, monitors: "all", parts: {} as Record<string, boolean>, chat_colors: { waiting: "padrao", working: "padrao", done: "padrao" }, notify_waiting: true, notify_done: true, notify_sound: false, autostart: true, accent: "padrao", language: "auto" };
+const config = { show, order, monitors: "all", servers: [{ address: "redescreen.com", on: true }, { address: "https://heroidle.com.br/online", on: true }], parts: {} as Record<string, boolean>, chat_colors: { waiting: "padrao", working: "padrao", done: "padrao" }, notify_waiting: true, notify_done: true, notify_sound: false, autostart: true, accent: "padrao", language: "auto" };
 
 function languageGroup(): HTMLElement {
   const groups = Array.from(document.querySelectorAll<HTMLElement>("#settings-view [role=radiogroup].segment"));
@@ -55,7 +55,7 @@ function lastConfig(): typeof config {
 describe("settings panel", () => {
   beforeAll(async () => {
     document.body.innerHTML = panelHtml.slice(panelHtml.indexOf("<body>") + 6, panelHtml.indexOf("</body>"));
-    tauri.replies.snapshot = () => ({ chips: [], settings });
+    tauri.replies.snapshot = () => ({ chips: [], settings, servers: [{ address: "redescreen.com", online: 334, stale: false, icon: null }] });
     tauri.replies.panel_kind = () => "settings";
     tauri.replies.get_settings = () => config;
     tauri.replies.set_settings = (args) => args!.config;
@@ -124,6 +124,60 @@ describe("settings panel", () => {
     expect(toggle.getAttribute("aria-label")).toBe("Mostrar na barra");
     toggle.click();
     expect(lastConfig().show.screen).toBe(false);
+  });
+
+  function addresses(): HTMLInputElement[] {
+    return Array.from(document.querySelectorAll<HTMLInputElement>("#settings-view .server-address"));
+  }
+
+  it("lists the servers with what each one answers", async () => {
+    chipOf("screen").click();
+    await vi.waitFor(() => expect(addresses().map((input) => input.value)).toEqual(["redescreen.com", "https://heroidle.com.br/online", ""]));
+    const counts = () => Array.from(document.querySelectorAll("#settings-view .server-count"), (el) => el.textContent);
+    expect(counts()).toEqual(["334", ""]);
+    tauri.handlers.get("servers")!({ payload: [{ address: "https://heroidle.com.br/online", online: 57, stale: false, icon: null }] });
+    expect(counts()).toEqual(["", "57"]);
+  });
+
+  it("adds a server with Enter and keeps the field ready for another", async () => {
+    const field = addresses()[2];
+    field.value = " 1.2.3.4:25570 ";
+    field.dispatchEvent(new Event("input"));
+    field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(lastConfig().servers[2]).toEqual({ address: "1.2.3.4:25570", on: true });
+    await vi.waitFor(() => expect(addresses().length).toBe(4));
+    expect(addresses()[3].value).toBe("");
+    expect(document.activeElement).toBe(addresses()[3]);
+  });
+
+  it("does not add an empty address", () => {
+    const before = saves().length;
+    addresses()[3].dispatchEvent(new KeyboardEvent("keydown", { key: "Enter" }));
+    expect(saves().length).toBe(before);
+  });
+
+  it("changes an address without losing the click that ends the edit", async () => {
+    const field = addresses()[2];
+    const toggle = document.querySelectorAll<HTMLButtonElement>("#settings-view .server-row .switch")[0];
+    toggle.dispatchEvent(new Event("pointerdown", { bubbles: true }));
+    field.value = "novo.com";
+    field.dispatchEvent(new Event("change"));
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    expect(toggle.isConnected).toBe(true);
+    toggle.click();
+    toggle.dispatchEvent(new Event("pointerup", { bubbles: true }));
+    expect(lastConfig().servers).toEqual([
+      { address: "redescreen.com", on: false },
+      { address: "https://heroidle.com.br/online", on: true },
+      { address: "novo.com", on: true },
+    ]);
+    await vi.waitFor(() => expect(toggle.isConnected).toBe(false));
+  });
+
+  it("removes a server", async () => {
+    document.querySelectorAll<HTMLButtonElement>("#settings-view .server-remove")[2].click();
+    expect(lastConfig().servers.map(({ address }) => address)).toEqual(["redescreen.com", "https://heroidle.com.br/online"]);
+    await vi.waitFor(() => expect(addresses().length).toBe(3));
   });
 
   it("locks RAM when CPU is off", async () => {

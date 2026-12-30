@@ -18,6 +18,7 @@ mod parts;
 mod panel;
 mod placement;
 mod processes;
+mod servers;
 mod spectrum;
 mod system;
 mod update;
@@ -27,9 +28,9 @@ mod vibrance;
 
 use agents::{Agent, Chip, ChipState, Notice, ReplyError, Source};
 use config::{Config, Show, Widget};
-use mcping::ScreenStatus;
 use panel::PanelKind;
 use serde::Serialize;
+use servers::ServerStatus;
 use std::collections::HashMap;
 use std::sync::Mutex;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -45,7 +46,7 @@ const TOP_PROCESSES: usize = 5;
 #[derive(Clone, Default, Serialize)]
 struct Snapshot {
     system: Option<SystemStats>,
-    screen: ScreenStatus,
+    servers: Vec<ServerStatus>,
     chips: Vec<Chip>,
     media: Option<media::MediaInfo>,
     settings: BarSettings,
@@ -105,6 +106,7 @@ struct State {
     mic_gate: mic::MicGate,
     bars_visible: std::sync::atomic::AtomicBool,
     vibrance: vibrance::Control,
+    servers_changed: tokio::sync::Notify,
 }
 
 fn settings(app: &AppHandle) -> Config {
@@ -532,6 +534,7 @@ fn set_settings(app: AppHandle, config: Config) -> Config {
     config.order = config::normalize_order(&config.order);
     config.accent = config::normalize_accent(&config.accent);
     config.parts = parts::clean(&config.parts);
+    config.servers = servers::normalize(&config.servers);
     let previous = {
         let state = app.state::<State>();
         let mut stored = state.settings.lock().unwrap();
@@ -545,6 +548,10 @@ fn set_settings(app: AppHandle, config: Config) -> Config {
         vibrance::follow(&app);
     }
     publish_settings(&app, &config);
+    if previous.servers != config.servers || previous.show.screen != config.show.screen {
+        publish_servers(&app, |known| servers::shown(known, &config.servers));
+        app.state::<State>().servers_changed.notify_one();
+    }
     refresh_chips(&app, &config);
     config
 }
@@ -787,6 +794,41 @@ fn start_t3_poller(app: &AppHandle, config: Config) {
     });
 }
 
+fn publish_servers(app: &AppHandle, change: impl FnOnce(&[ServerStatus]) -> Vec<ServerStatus>) {
+    let state = app.state::<State>();
+    let mut snapshot = state.snapshot.lock().unwrap();
+    let next = change(&snapshot.servers);
+    if snapshot.servers != next {
+        snapshot.servers = next.clone();
+        let _ = app.emit("servers", next);
+    }
+}
+
+fn start_servers(app: &AppHandle, interval: Duration) {
+    let handle = app.clone();
+    tauri::async_runtime::spawn(async move {
+        let client = servers::client();
+        loop {
+            let current = settings(&handle);
+            let mut asking = tokio::task::JoinSet::new();
+            for server in current.servers.into_iter().filter(|server| server.on && current.show.screen) {
+                let client = client.clone();
+                asking.spawn(async move {
+                    let answer = servers::ask(client.as_ref(), &server.address).await.ok();
+                    (server.address, answer)
+                });
+            }
+            while let Some(done) = asking.join_next().await {
+                if let Ok((address, answer)) = done {
+                    publish_servers(&handle, |known| servers::answered(known, &address, answer));
+                }
+            }
+            let changed = handle.state::<State>();
+            let _ = tokio::time::timeout(interval, changed.servers_changed.notified()).await;
+        }
+    });
+}
+
 fn start_pollers(app: &AppHandle, config: Config) {
     let handle = app.clone();
     let interval = Duration::from_secs(config.system_poll_secs.max(1));
@@ -825,29 +867,7 @@ fn start_pollers(app: &AppHandle, config: Config) {
         }
     });
 
-    let handle = app.clone();
-    let host = config.screen_host.clone();
-    let interval = Duration::from_secs(config.screen_poll_secs.max(5));
-    tauri::async_runtime::spawn(async move {
-        loop {
-            if !settings(&handle).show.screen {
-                tokio::time::sleep(interval).await;
-                continue;
-            }
-            let result = mcping::ping_status(&host, Duration::from_secs(5)).await;
-            let status = {
-                let state = handle.state::<State>();
-                let mut snapshot = state.snapshot.lock().unwrap();
-                snapshot.screen = match result {
-                    Ok((online, favicon)) => snapshot.screen.after_success(online, favicon),
-                    Err(_) => snapshot.screen.after_failure(),
-                };
-                snapshot.screen.clone()
-            };
-            let _ = handle.emit("screen", status);
-            tokio::time::sleep(interval).await;
-        }
-    });
+    start_servers(app, Duration::from_secs(config.screen_poll_secs.max(5)));
 
     let handle = app.clone();
     let cli = orca::resolve_cli(config.orca_cli.as_deref());
@@ -1066,7 +1086,7 @@ pub fn run() {
         .plugin(tauri_plugin_updater::Builder::new().build())
         .manage(State {
             settings: Mutex::new(config.clone()),
-            snapshot: Mutex::new(Snapshot { settings: bar_settings(&config), tray: tray::load(&tray::tray_path()).len(), ..Default::default() }),
+            snapshot: Mutex::new(Snapshot { settings: bar_settings(&config), tray: tray::load(&tray::tray_path()).len(), servers: servers::shown(&[], &config.servers), ..Default::default() }),
             ..Default::default()
         })
         .on_menu_event(|app, event| on_menu(app, event.id().as_ref()))

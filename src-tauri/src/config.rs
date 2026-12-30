@@ -1,4 +1,5 @@
 use crate::agents::Source;
+use crate::servers::{self, Server};
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,7 +7,8 @@ use std::path::{Path, PathBuf};
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Config {
-    pub screen_host: String,
+    #[serde(skip_serializing)]
+    pub screen_host: Option<String>,
     pub screen_poll_secs: u64,
     pub orca_poll_secs: u64,
     pub t3_poll_secs: u64,
@@ -33,6 +35,8 @@ pub struct Config {
     #[serde(deserialize_with = "lenient_parts")]
     pub parts: BTreeMap<String, bool>,
     pub chat_colors: ChatColors,
+    #[serde(deserialize_with = "servers::lenient")]
+    pub servers: Vec<Server>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -183,6 +187,12 @@ fn migrate(mut config: Config) -> Config {
         config.notify_waiting = false;
         config.notify_done = false;
     }
+    if let Some(host) = config.screen_host.take()
+        && config.servers == servers::defaults()
+    {
+        config.servers[0].address = host;
+    }
+    config.servers = servers::normalize(&config.servers);
     config.order = normalize_order(&config.order);
     if config.compact.take() == Some(true) && config.parts.is_empty() {
         config.parts = crate::parts::from_compact();
@@ -227,7 +237,7 @@ impl Default for Show {
 impl Default for Config {
     fn default() -> Self {
         Self {
-            screen_host: "redescreen.com".into(),
+            screen_host: None,
             screen_poll_secs: 30,
             orca_poll_secs: 3,
             t3_poll_secs: 3,
@@ -248,6 +258,7 @@ impl Default for Config {
             language: Language::Auto,
             parts: BTreeMap::new(),
             chat_colors: ChatColors::default(),
+            servers: servers::defaults(),
         }
     }
 }
@@ -350,6 +361,38 @@ mod tests {
         assert_eq!(config.accent, "roxo");
     }
 
+    #[test]
+    fn old_screen_host_becomes_the_first_server() {
+        let path = temp_file("config.toml");
+        fs::write(&path, "screen_host = \"jogar.exemplo.com\"\n").unwrap();
+        let config = load(&path);
+        assert_eq!(config.servers, vec![Server::new("jogar.exemplo.com"), servers::defaults()[1].clone()]);
+        save(&path, &config).unwrap();
+        assert!(!fs::read_to_string(&path).unwrap().contains("screen_host"));
+        assert_eq!(load(&path), config);
+    }
+
+    #[test]
+    fn servers_round_trip_even_when_empty() {
+        let path = temp_file("config.toml");
+        for list in [vec![], vec![Server { address: "1.2.3.4:25570".into(), on: false }]] {
+            let config = Config { servers: list, ..Config::default() };
+            save(&path, &config).unwrap();
+            assert_eq!(load(&path), config);
+        }
+    }
+
+    #[test]
+    fn bad_servers_keep_the_good_ones_and_other_settings() {
+        let path = temp_file("config.toml");
+        fs::write(&path, "accent = \"roxo\"\nservers = [\"a.com\", 3, { address = \"b.com\", on = false }, { on = true }]\n").unwrap();
+        let config = load(&path);
+        assert_eq!(config.servers, vec![Server::new("a.com"), Server { address: "b.com".into(), on: false }]);
+        assert_eq!(config.accent, "roxo");
+        fs::write(&path, "accent = \"roxo\"\nservers = 3\n").unwrap();
+        assert_eq!(load(&path).servers, servers::defaults());
+    }
+
     fn temp_file(name: &str) -> PathBuf {
         let dir = tempfile::tempdir().unwrap().keep();
         dir.join(name)
@@ -360,7 +403,7 @@ mod tests {
         let path = temp_file("sub/config.toml");
         let config = load(&path);
         assert_eq!(config, Config::default());
-        assert_eq!(config.screen_host, "redescreen.com");
+        assert_eq!(config.servers, servers::defaults());
         assert_eq!(config.screen_poll_secs, 30);
         assert_eq!(config.orca_poll_secs, 3);
         assert_eq!(config.t3_poll_secs, 3);
@@ -376,7 +419,7 @@ mod tests {
         fs::write(&path, "screen_poll_secs = 10\n").unwrap();
         let config = load(&path);
         assert_eq!(config.screen_poll_secs, 10);
-        assert_eq!(config.screen_host, "redescreen.com");
+        assert_eq!(config.servers, servers::defaults());
     }
 
     #[test]

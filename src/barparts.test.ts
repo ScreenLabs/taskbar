@@ -1,6 +1,7 @@
 import indexHtml from "../index.html?raw";
 import { beforeEach, describe, expect, it } from "vitest";
 import { setLang } from "./i18n";
+import { renderServers } from "./servers";
 import { applyChatColors, applyFit, applyParts, renderObs, renderOrca, renderSystem } from "./render";
 
 function bar(): HTMLElement {
@@ -17,9 +18,10 @@ describe("applyParts", () => {
 
   it("hides the Screen word and keeps the icon", () => {
     const root = bar();
+    renderServers(root.querySelector<HTMLElement>("#screen")!, [{ address: "a.com", online: 1, stale: false, icon: null }], {});
     applyParts(root, { "screen.word": false });
     expect(root.querySelector("#online-word")!.hasAttribute("data-part-off")).toBe(true);
-    expect(root.querySelector("#screen-icon")!.hasAttribute("data-part-off")).toBe(false);
+    expect(root.querySelector(".server-icon")!.hasAttribute("data-part-off")).toBe(false);
   });
 
   it("shows the CPU icon only when asked", () => {
@@ -46,7 +48,7 @@ describe("applyParts", () => {
   it("tags every piece id once at least", () => {
     const root = bar();
     const ids = new Set(Array.from(root.querySelectorAll("[data-part]")).map((el) => el.getAttribute("data-part")));
-    for (const id of ["screen.icon", "screen.word", "cpu", "cpu.word", "cpu.icon", "ram", "ram.word", "ram.icon", "gpu.word", "gpu.icon", "net.arrows", "net.down", "net.up", "media.note", "media.title", "media.buttons", "tray.count"])
+    for (const id of ["screen.word", "cpu", "cpu.word", "cpu.icon", "ram", "ram.word", "ram.icon", "gpu.word", "gpu.icon", "net.arrows", "net.down", "net.up", "media.note", "media.title", "media.buttons", "tray.count"])
       expect(ids.has(id)).toBe(true);
   });
 });

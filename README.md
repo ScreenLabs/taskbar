@@ -4,7 +4,7 @@ Widgets dentro da própria taskbar do Windows 11, no espaço vazio à esquerda:
 
 - **chats do Orca e threads do T3 Code**: "1 esperando você · 7 rodando · 2 terminaram". Fica vermelho quando alguém espera há 10 minutos ou mais. Clicando abre um painel com cada chat (repo, há quanto tempo, última mensagem), e dá pra responder quem está te esperando ali mesmo. Clicar numa thread do T3 abre ela no app;
 - **avisos na barra**: quando um chat fica te esperando, termina ou falha, o aviso aparece por uns segundos no lugar do contador dos chats (clicando abre o painel). Quando a live ou a gravação do OBS começa, o OBS pisca; quando sai atualização, o ↑ Atualizar pisca. Sem barra visível (jogo em tela cheia), vira aviso do Windows;
-- **quantos jogadores estão online na Screen**, com o ícone do servidor;
+- **quantos estão online nos seus servidores**, cada um com o próprio ícone. Vem com a Screen e o Hero Idle; em Configurações › Servidores você põe, troca ou tira qualquer endereço;
 - **CPU, RAM e GPU**. Clicando mostra os 5 programas que mais gastam;
 - **rede**: velocidade de download e upload, só das placas de verdade (WSL, Hyper-V e VPN não entram);
 - **música tocando** (Spotify, YouTube ou qualquer player que o Windows reconheça), com voltar, pausar e pular. Barrinhas dançam no ritmo do som. Clicando no título abre capa, tempo e volume;
@@ -65,7 +65,6 @@ A assinatura usa a chave privada nos secrets `TAURI_SIGNING_PRIVATE_KEY` e `TAUR
 `%APPDATA%\taskbar\config.toml`, criado na primeira execução. O painel de Configurações grava tudo aqui na hora.
 
 ```toml
-screen_host = "redescreen.com"
 screen_poll_secs = 30
 orca_poll_secs = 3
 t3_poll_secs = 3
@@ -102,11 +101,21 @@ vibrance = true
 waiting = "padrao"
 working = "azul"
 done = "verde"
+
+[[servers]]
+address = "redescreen.com"
+on = true
+
+[[servers]]
+address = "https://heroidle.com.br/online"
+on = true
 ```
 
 `monitors` aceita `"all"` ou `"primary"`. `accent` aceita `padrao` (o visual original), `azul`, `verde`, `roxo`, `rosa`, `laranja`, `vermelho`, `ciano`, `amarelo` ou uma cor `"#rrggbb"`. `language` aceita `"auto"` (o idioma de exibição do Windows: português se ele estiver em português, inglês nos outros casos), `"pt"` ou `"en"`. Em `order`, nomes desconhecidos são ignorados e os que faltam entram no fim.
 
 `[chat_colors]` pinta cada contador dos chats com `padrao` (a cor de hoje: laranja no esperando, a cor da barra nos outros), um dos nomes de `accent` ou `"#rrggbb"`.
+
+`[[servers]]` é a lista de servidores, na ordem da barra. IP ou domínio, com ou sem porta (`1.2.3.4:25570`), é servidor de Minecraft. Link `http://` ou `https://` é um site que responde JSON com o número em `online`, `players.online` ou `players` (ou só o número), e, se quiser, o ícone em `icon` ou `favicon`. Quem não responde fica apagado, com o último número. O antigo `screen_host` vira o primeiro da lista na primeira vez que o app abre. `screen_poll_secs` é de quanto em quanto tempo ele pergunta.
 
 `[parts]` guarda só o que foi mudado em relação ao padrão. Peças: `orca.waiting`, `orca.working`, `orca.done` (e `.word` de cada uma, a palavra depois do número), `screen.icon`, `screen.word`, `cpu`, `cpu.word`, `cpu.icon`, `ram`, `ram.word`, `ram.icon`, `gpu.word`, `gpu.icon`, `net.arrows`, `net.down`, `net.up`, `net.unit`, `media.note`, `media.title`, `media.buttons`, `obs.label`, `obs.time`, `tray.count`. Os ícones de CPU, RAM e GPU começam desligados, o resto ligado. O antigo `compact = true` vira as peças equivalentes na primeira vez que o app abre.
 

@@ -533,6 +533,70 @@ h4:not(:first-child) {
   font-size: 12px;
 }
 
+.server-list {
+  margin-top: 10px;
+}
+
+.server-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 3px 4px;
+}
+
+.server-address {
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  padding: 5px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  outline: none;
+  background: var(--sunken);
+  color: inherit;
+  font: inherit;
+  text-overflow: ellipsis;
+}
+
+.server-address:focus {
+  border-color: var(--accent);
+}
+
+.server-row.off .server-address {
+  opacity: 0.5;
+}
+
+.server-count {
+  min-width: 4ch;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.server-count.stale {
+  opacity: 0.45;
+}
+
+.server-remove {
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  font-size: 14px;
+  line-height: 1;
+  opacity: 0.55;
+  cursor: pointer;
+}
+
+.server-remove:hover {
+  background: rgba(255, 255, 255, 0.1);
+  opacity: 1;
+}
+
 .parts-editor {
   margin-top: 8px;
 }

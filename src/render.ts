@@ -23,12 +23,6 @@ export interface Chip {
   failed: boolean;
 }
 
-export interface ScreenStatus {
-  online: number | null;
-  stale: boolean;
-  favicon: string | null;
-}
-
 export interface NetRate {
   downBps: number;
   upBps: number;
@@ -110,10 +104,6 @@ export interface TopProcesses {
 
 export function formatMemory(mb: number): string {
   return mb < 1024 ? `${mb} MB` : `${formatNumber(mb / 1024, 1)} GB`;
-}
-
-export function formatOnline(n: number | null): string {
-  return n === null ? "—" : formatNumber(n);
 }
 
 export function truncate(title: string, max = 18): string {
@@ -482,14 +472,6 @@ export function renderMic(el: HTMLElement, muted: boolean | null) {
   el.classList.toggle("muted", muted === true);
   el.title = muted ? texts().micMuted : texts().micOn;
   el.setAttribute("aria-label", el.title);
-}
-
-export function renderScreen(root: HTMLElement, status: ScreenStatus) {
-  root.classList.toggle("stale", status.stale);
-  const icon = root.querySelector<HTMLImageElement>("#screen-icon")!;
-  if (status.favicon && icon.getAttribute("src") !== status.favicon) icon.src = status.favicon;
-  setText(root.querySelector("#screen-online")!, formatOnline(status.online));
-  root.title = `${formatOnline(status.online)} online`;
 }
 
 function setMeter(root: HTMLElement, meterId: string, valueId: string, value: string, title: string) {

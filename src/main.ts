@@ -5,11 +5,12 @@ import { ISLAND_HOLD_MS, Island, islandPlayer, islandSlot } from "./island";
 import { renderTrayCount } from "./tray";
 import { type VibranceStatus, renderVibrance } from "./vibrance";
 import { localize, setLang, texts } from "./i18n";
-import { BarSettings, Chip, MediaInfo, ScreenStatus, SystemStats, applyFit, applySpectrum, applySettings, renderMedia, renderMic, ObsStatus, renderObs, UpdateOffer, updateTooltip, renderOrca, renderScreen, renderSystem } from "./render";
+import { BarSettings, Chip, MediaInfo, SystemStats, applyFit, applySpectrum, applySettings, renderMedia, renderMic, ObsStatus, renderObs, UpdateOffer, updateTooltip, renderOrca, renderSystem } from "./render";
+import { type ServerStatus, renderServers } from "./servers";
 
 interface Snapshot {
   system: SystemStats | null;
-  screen: ScreenStatus;
+  servers: ServerStatus[];
   chips: Chip[];
   media: MediaInfo | null;
   settings: BarSettings;
@@ -56,7 +57,7 @@ let mic: boolean | null = null;
 let trayCount = 0;
 let obs: ObsStatus | null = null;
 let vibrance: VibranceStatus = { on: false, playing: null, name: null, otherApp: false, refused: false };
-let screen: ScreenStatus | null = null;
+let servers: ServerStatus[] = [];
 let offer: UpdateOffer | null = null;
 let installing: string | null = null;
 
@@ -122,9 +123,9 @@ function showVibrance(next: VibranceStatus) {
   renderVibrance(vibranceEl, vibrance);
 }
 
-function showScreen(next: ScreenStatus) {
-  screen = next;
-  renderScreen(screenEl, screen);
+function showServers(next: ServerStatus[]) {
+  servers = next;
+  renderServers(screenEl, servers, parts);
   fit();
 }
 
@@ -148,7 +149,7 @@ function showSettings(settings: BarSettings) {
   renderObs(obsEl, obs, parts);
   renderTrayCount(trayEl, trayCount);
   renderVibrance(vibranceEl, vibrance);
-  if (screen) renderScreen(screenEl, screen);
+  renderServers(screenEl, servers, parts);
   if (stats) renderSystem(root, stats, parts);
   renderOrca(orcaEl, chips, Date.now(), parts);
   fit();
@@ -158,7 +159,7 @@ async function start() {
   const snapshot = await invoke<Snapshot>("snapshot");
   showSettings(snapshot.settings);
   if (snapshot.system) showStats(snapshot.system);
-  showScreen(snapshot.screen);
+  showServers(snapshot.servers);
   showUpdate(snapshot.update);
   updateEl.addEventListener("click", () => invoke("install_update"));
   await listen<UpdateOffer | null>("update", (e) => showUpdate(e.payload));
@@ -208,7 +209,7 @@ async function start() {
   await listen<boolean>("tray-drag", (e) => document.body.classList.toggle("dropping", e.payload));
 
   await listen<SystemStats>("system", (e) => showStats(e.payload));
-  await listen<ScreenStatus>("screen", (e) => showScreen(e.payload));
+  await listen<ServerStatus[]>("servers", (e) => showServers(e.payload));
   if (!demo)
     await listen<Chip[]>("orca", (e) => showChips(e.payload));
   setInterval(() => showChips(chips), 30_000);
